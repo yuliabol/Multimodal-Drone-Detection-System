@@ -7,7 +7,7 @@ Multimodal drone detection system based on audio and video data.
 The system combines:
 - **Audio module** — CRNN (Convolutional Recurrent Neural Network) on MFCC features
 - **Video module** — YOLOv5 / YOLOv8 / YOLOv12 for object detection
-- **Fusion module** — Middle Fusion / Late Fusion / Attention-based Fusion
+- **Fusion module** — Middle Fusion / Hybrid Fusion
 
 ## Structure of the repository
 
@@ -33,8 +33,7 @@ drone-detection/
 │   │   ├── video_yolo.py        # YOLO encoder
 │   │   └── fusion/
 │   │       ├── middle_fusion.py # Middle fusion (concat embeddings)
-│   │       ├── late_fusion.py   # Late fusion (combine predictions)
-│   │       └── attention_fusion.py # Cross-modal attention
+│   │       ├── hybrid_fusion.py   # Hybrid fusion (combine embeddings, audio prob and video conf)
 │   ├── training/
 │   │   ├── train_audio.py       # training audio model
 │   │   ├── train_video.py       # training video models (YOLO)
@@ -63,8 +62,8 @@ drone-detection/
 
 ```bash
 # 1. clone repository
-git clone https://github.com/YOUR_USERNAME/drone-detection.git
-cd drone-detection
+git clone https://github.com//yuliabol/Multimodal-Drone-Detection-System.git
+cd diploma
 
 # 2. create and activate virtual environment
 python -m venv venv
@@ -91,7 +90,7 @@ python src/training/train_video.py --config configs/config.yaml --model yolov5
 ### training fusion system
 ```bash
 python src/training/train_fusion.py --config configs/config.yaml --fusion middle
-# or late / attention
+# or hybrid
 ```
 
 ### Run demo
@@ -106,8 +105,7 @@ python app/demo.py
 | Audio CRNN (mono) | 96.22% | — | — | — |
 | YOLOv5 (mono)     | — | — | 0.926 | — |
 | Middle Fusion     | ~92.94% | — | — | — |
-| Late Fusion       | TBD | — | — | — |
-| Attention Fusion  | TBD | — | — | — |
+| Hybrid Fusion     | ~97% | — | — | — |
 
 ## Datasets
 
@@ -117,11 +115,3 @@ python app/demo.py
 | [UrbanSound8K](https://www.kaggle.com/datasets/chrisfilo/urbansound8k) | Audio         |
 | [Drone-detection-dataset](https://zenodo.org/record/5500576)           | Video + Audio |
 | [MMAUD](https://arxiv.org/abs/2402.05833)                              | Video + Audio |
-
-## Architecture
-
-```
-Audio (.wav) ──► MFCC ──► CRNN Encoder ──► audio_emb (128d) ──┐
-                                                                ├──► Fusion Head ──► drone / not_drone
-Video (.mp4) ──► Frames ──► YOLOv5 Backbone ──► video_emb (128d) ──┘
-```
