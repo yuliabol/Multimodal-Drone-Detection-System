@@ -1,0 +1,51 @@
+# Virtual Environment
+venv/
+.venv/
+env/
+
+# Data
+data/raw/
+data/processed/
+
+# Model Weights
+experiments/checkpoints/
+*.pt
+*.pth
+*.weights
+
+# Logs & Results
+experiments/logs/
+runs/          # YOLO training runs
+*.log
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Environment
+.env
+*.env
+
+!data/.gitkeep
+!data/raw/.gitkeep
+!data/raw/audio/.gitkeep
+!data/raw/video/.gitkeep
+!data/processed/.gitkeep
+!experiments/results/.gitkeep
+!experiments/checkpoints/.gitkeep

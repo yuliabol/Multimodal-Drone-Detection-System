@@ -1,0 +1,118 @@
+#  Drone Detection — Configuration
+
+# Paths
+paths:
+  data_raw_audio:       "data/raw/audio"
+  data_raw_video:       "data/raw/video"
+  processed_audio:      "data/processed/audio"
+  processed_video:      "data/processed/video"
+  processed_multimodal: "data/processed/multimodal"
+  checkpoints:          "experiments/checkpoints"
+  results:              "experiments/results"
+  logs:                 "experiments/logs"
+
+# Audio Preprocessing
+audio:
+  sample_rate: 22050        # Hz
+  segment_duration: 1.0     # seconds per segment
+  min_segment_duration: 0.5 # shorter segments are discarded
+  n_fft: 2048
+  hop_length: 512
+  n_mels: 90
+  n_mfcc: 40
+  fmax: 11025               # max frequency = sample_rate / 2
+
+  # Augmentation (applied randomly during training)
+  augmentation:
+    time_stretch_range: [0.9, 1.1]
+    pitch_shift_steps: 2      # ± semitones
+    noise_levels: [0.005, 0.01, 0.02]
+
+# Video Preprocessing
+video:
+  fps_extract: 15           # frames extracted per second
+  n_frames: 8               # frames per sample
+  img_size: 640             # input size for YOLO (width = height)
+  color_space: "RGB"        # convert BGR → RGB
+
+  # Augmentation
+  augmentation:
+    gaussian_noise: true
+    blur: true
+    blur_kernel_range: [3, 7]
+
+# Model — Audio CRNN
+audio_model:
+  embedding_dim: 128
+  cnn_channels: [32, 64]
+  lstm_hidden: 256
+  lstm_layers: 2
+  dropout: 0.3
+  num_classes: 2            # drone / not_drone
+
+# Model — Video YOLO
+video_model:
+  backbone: "yolov5s"       # yolov5s | yolov8s | yolov12s
+  embedding_dim: 128
+  dropout: 0.3
+  freeze_backbone: true     # freeze during fusion training
+
+# Model — Fusion
+fusion:
+  type: "middle"            # middle | late | attention
+  audio_emb_dim: 128
+  video_emb_dim: 128
+  hidden_dims: [256, 128]
+  dropout: 0.5
+  num_classes: 2
+
+# Training — Audio
+train_audio:
+  epochs: 50
+  batch_size: 32
+  learning_rate: 0.001
+  optimizer: "adam"
+  scheduler: "cosine"       # cosine | step | none
+  early_stopping_patience: 10
+  val_split: 0.2
+  seed: 42
+
+# Training — Video (YOLO)
+train_video:
+  epochs: 100
+  batch_size: 16
+  learning_rate: 0.001
+  imgsz: 640
+  patience: 20              # YOLO early stopping
+
+# Training — Fusion
+train_fusion:
+  epochs: 10
+  batch_size: 16
+  learning_rate: 0.001
+  optimizer: "adam"
+  early_stopping_patience: 5
+  freeze_encoders: true     # keep audio/video encoders frozen
+  val_split: 0.15
+
+  # Class weights (to handle imbalance)
+  class_weights:
+    drone: 0.85
+    not_drone: 1.21
+
+  # Multimodal dataset composition
+  dataset:
+    matched_ratio: 0.6      # fraction of matched (synced) pairs
+    mismatched_ratio: 0.4   # fraction of mismatched pairs
+    noise_scenarios:
+      - "clean"
+      - "noisy_audio"
+      - "noisy_video"
+      - "noisy_both"
+
+# Evaluation
+evaluation:
+  metrics: ["accuracy", "f1", "precision", "recall", "auc"]
+  primary_metric: "f1"      # used for model selection
+  conf_threshold: 0.5
+  iou_threshold: 0.5        # for mAP calculation
