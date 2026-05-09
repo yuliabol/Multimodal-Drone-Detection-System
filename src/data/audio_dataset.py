@@ -22,6 +22,7 @@ import librosa
 import torch
 from torch.utils.data import Dataset, DataLoader
 from sklearn.model_selection import train_test_split
+from sklearn.preprocessing import LabelEncoder
 from tqdm import tqdm
 
 
@@ -34,6 +35,36 @@ AUDIO_CONFIG = {
     "n_mfcc": 40,
     "n_frames": 44,
 }
+
+# --- AUGMENTATION CLASSES ---
+
+class SpecAugment:
+    """
+    SpecAugment — аугментація безпосередньо на MFCC тензорі.
+    Маскує випадкові частотні смуги і часові кроки.
+    """
+    def __init__(self, freq_mask_param=8, time_mask_param=10, num_masks=2):
+        self.freq_mask_param = freq_mask_param
+        self.time_mask_param = time_mask_param
+        self.num_masks = num_masks
+    
+    def __call__(self, mfcc):
+        # mfcc shape: (1, freq, time)
+        _, freq_dim, time_dim = mfcc.shape
+        mfcc_aug = mfcc.clone()
+        
+        for _ in range(self.num_masks):
+            # Frequency masking
+            f = np.random.randint(0, self.freq_mask_param)
+            f0 = np.random.randint(0, freq_dim - f)
+            mfcc_aug[:, f0:f0+f, :] = 0
+            
+            # Time masking
+            t = np.random.randint(0, self.time_mask_param)
+            t0 = np.random.randint(0, time_dim - t)
+            mfcc_aug[:, :, t0:t0+t] = 0
+        
+        return mfcc_aug
 
 NOT_DRONE_KEYWORDS = [
     "background", "heli", "bird", "airplane",
@@ -187,53 +218,67 @@ class AudioDataset(Dataset):
 
     LABEL_MAP = {"drone": 1, "not_drone": 0}
 
-    def __init__(self, metadata_csv: str, split: str = "train"):
-        """
-        Args:
-            metadata_csv: path to audio_metadata.csv
-            split: "train" | "val" | "test"
-        """
-        df = pd.read_csv(metadata_csv)
-
-        # binary encoding: drone=1, not_drone=0
-        df["label_encoded"] = df["label"].map(self.LABEL_MAP)
-
-        # partitioning into unique files → prevents data leakage
-        file_labels = df.groupby("filename")["label"].first().reset_index()
-
+    def __init__(self, metadata_csv: str, split: str = "train", 
+                 noise_filter=False, noise_prob=0.5, 
+                 noise_factor_range=(0.005, 0.035)):
+        
+        full_df = pd.read_csv(metadata_csv)
+        self.split = split
+        self.noise_filter = noise_filter
+        self.noise_prob = noise_prob
+        self.noise_factor_range = noise_factor_range
+        
+        # Кодування міток
+        self.label_encoder = LabelEncoder()
+        full_df['label_encoded'] = self.label_encoder.fit_transform(full_df['label'])
+        
+        # Розбиття по файлах (запобігання витоку даних)
+        file_labels = full_df.groupby("filename")["label"].first().reset_index()
+        
         train_files, temp_files = train_test_split(
-            file_labels,
-            test_size=0.29,
-            stratify=file_labels["label"],
-            random_state=42,
+            file_labels, test_size=0.29, 
+            stratify=file_labels["label"], random_state=42
         )
         val_files, test_files = train_test_split(
-            temp_files,
-            test_size=0.55,
-            stratify=temp_files["label"],
-            random_state=42,
+            temp_files, test_size=0.55, 
+            stratify=temp_files["label"], random_state=42
         )
 
-        split_map = {}
-        for f in train_files["filename"]: split_map[f] = "train"
-        for f in val_files["filename"]: split_map[f] = "val"
-        for f in test_files["filename"]: split_map[f] = "test"
+        train_set = set(train_files["filename"])
+        val_set = set(val_files["filename"])
 
-        df["split"] = df["filename"].map(split_map)
-        self.df = df[df["split"] == split].reset_index(drop=True)
+        def assign_split(f):
+            if f in train_set: return "train"
+            if f in val_set: return "val"
+            return "test"
 
-        print(f"  AudioDataset [{split}]: {len(self.df)} segments "
-              f"from {self.df['filename'].nunique()} files")
-        print(f"    {self.df['label'].value_counts().to_dict()}")
+        full_df["split"] = full_df["filename"].apply(assign_split)
+        self.df = full_df[full_df["split"] == split].reset_index(drop=True)
 
-    def __len__(self) -> int:
+        print(f"AudioDataset [{split}]: {len(self.df)} segments | "
+              f"noise={'always' if noise_filter else (f'prob={noise_prob}' if split=='train' else 'never')}")
+
+    def _add_noise(self, mfcc):
+        noise_factor = np.random.uniform(*self.noise_factor_range)
+        noise = noise_factor * np.random.randn(*mfcc.shape)
+        return mfcc + noise
+
+    def __len__(self):
         return len(self.df)
 
-    def __getitem__(self, idx: int):
+    def __getitem__(self, idx):
         row = self.df.iloc[idx]
-        mfcc = np.load(row["feature_path"])                    # (40, 44)
-        mfcc = torch.FloatTensor(mfcc).unsqueeze(0)            # (1, 40, 44)
-        return mfcc, int(row["label_encoded"])
+        mfcc = np.load(row["feature_path"]) # (40, 44)
+        
+        # Логіка додавання білого шуму
+        if self.split == 'train':
+            if np.random.rand() < self.noise_prob:
+                mfcc = self._add_noise(mfcc)
+        elif self.split == 'test' and self.noise_filter:
+            mfcc = self._add_noise(mfcc)
+        
+        mfcc_tensor = torch.FloatTensor(mfcc).unsqueeze(0) # (1, 40, 44)
+        return mfcc_tensor, int(row["label_encoded"])
 
 
 # 3. DATALOADERS
